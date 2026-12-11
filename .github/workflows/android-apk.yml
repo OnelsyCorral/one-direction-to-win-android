@@ -1,7 +1,11 @@
 name: Android APK
 
-# Builds a real, installable APK on GitHub's Android runners and keeps it as a downloadable
-# artifact. Run it from the Actions tab ("Run workflow") or it also runs on every push to main.
+# Compila un APK de verdad en los servidores de GitHub y lo deja como artifact descargable.
+#
+# Release con el bundle incrustado: abre sola en el telefono, sin Metro ni servidor de desarrollo
+# (el cliente de desarrollo de esta plantilla esta marcado "debugOnly", asi que la release no lo
+# incluye). Se firma con la clave del proyecto si esta configurada; si no, con la clave de
+# depuracion de Android, que se instala pero no sirve para la tienda.
 on:
   workflow_dispatch:
     inputs:
@@ -11,7 +15,7 @@ on:
         options: [test, prod]
         default: test
   push:
-    branches: [main]
+    branches: [main, dev]
 
 concurrency:
   group: android-apk-${{ github.ref }}-${{ inputs.flavour || 'test' }}
@@ -51,22 +55,42 @@ jobs:
           ODI_API_URL: ${{ inputs.flavour == 'prod' && vars.ODI_PROD_API_URL || vars.ODI_DEV_API_URL }}
         run: node scripts/ci/apply-backend-env.mjs
 
+      - name: Identificador propio de la app
+        env:
+          ODI_ANDROID_PACKAGE: ${{ vars.ODI_ANDROID_PACKAGE || 'app.onedirectiontowin.android' }}
+        run: node scripts/ci/apply-android-identity.mjs
+
+      - name: Generar el proyecto Android
+        run: npx expo prebuild --platform android
+
+      # Después de prebuild: Expo escribe expo-env.d.ts, que no se guarda en el repositorio.
       - name: Comprobar tipos
         run: bun run typecheck
 
-      - name: Generar el proyecto Android
-        run: npx expo prebuild --platform android --no-install
+      - name: Preparar la firma
+        env:
+          ODI_KEYSTORE_BASE64: ${{ secrets.ODI_KEYSTORE_BASE64 }}
+          ODI_KEYSTORE_PASSWORD: ${{ secrets.ODI_KEYSTORE_PASSWORD }}
+          ODI_KEY_ALIAS: ${{ secrets.ODI_KEY_ALIAS }}
+          ODI_KEY_PASSWORD: ${{ secrets.ODI_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ODI_KEYSTORE_BASE64:-}" ] && [ -n "${ODI_KEYSTORE_PASSWORD:-}" ] && [ -n "${ODI_KEY_ALIAS:-}" ]; then
+            echo "$ODI_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/odi-upload.jks"
+            echo "ODI_KEYSTORE_PATH=$RUNNER_TEMP/odi-upload.jks" >> "$GITHUB_ENV"
+          fi
+          node scripts/ci/apply-signing.mjs
 
-      - name: Compilar el APK
+      - name: Compilar el APK de release
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleRelease --no-daemon
 
       - name: Verificar el archivo generado
         id: artifact
         run: |
           set -euo pipefail
-          SRC="android/app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$SRC" ]; then
+          SRC="$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          if [ -z "${SRC:-}" ] || [ ! -f "$SRC" ]; then
             echo "::error::La compilacion termino pero no hay archivo APK."
             exit 1
           fi
@@ -78,11 +102,24 @@ jobs:
           FLAVOUR="${{ inputs.flavour || 'test' }}"
           DEST="$RUNNER_TEMP/one-direction-to-win-${FLAVOUR}-android13.apk"
           cp "$SRC" "$DEST"
-          echo "--- Contenido del paquete (una muestra) ---"
-          unzip -l "$DEST" | head -n 20
-          echo "--- Comprobaciones del paquete ---"
-          unzip -l "$DEST" | grep -q "AndroidManifest.xml" || { echo "::error::El archivo no es un APK valido (falta AndroidManifest.xml)."; exit 1; }
-          unzip -l "$DEST" | grep -q "classes.dex" || { echo "::error::El archivo no tiene codigo compilado (falta classes.dex)."; exit 1; }
+          echo "--- Contenido del paquete (muestra) ---"
+          unzip -l "$DEST" | head -n 25
+          echo "--- Comprobaciones ---"
+          unzip -l "$DEST" | grep -q "AndroidManifest.xml" || { echo "::error::No es un APK valido (falta AndroidManifest.xml)."; exit 1; }
+          unzip -l "$DEST" | grep -q "classes.dex" || { echo "::error::No tiene codigo compilado (falta classes.dex)."; exit 1; }
+          unzip -l "$DEST" | grep -q "index.android.bundle" || { echo "::error::No lleva la app dentro (falta index.android.bundle): abriria pidiendo un servidor."; exit 1; }
+          echo "--- Identificador y firma ---"
+          APKANALYZER=$(find "$ANDROID_HOME" -name apkanalyzer -type f 2>/dev/null | head -n 1)
+          if [ -n "$APKANALYZER" ]; then
+            "$APKANALYZER" manifest application-id "$DEST" || true
+            "$APKANALYZER" manifest version-name "$DEST" || true
+            "$APKANALYZER" manifest min-sdk "$DEST" || true
+            "$APKANALYZER" manifest target-sdk "$DEST" || true
+          fi
+          APKSIGNER=$(find "$ANDROID_HOME" -name apksigner -type f 2>/dev/null | head -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$DEST" | head -n 6 || true
+          fi
           echo "size=$SIZE" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "$DEST")" >> "$GITHUB_OUTPUT"
           echo "APK listo: $(basename "$DEST") ($SIZE bytes)"
