@@ -90,8 +90,12 @@ export default function MovimientosScreen() {
               <View className="flex-1 gap-0.5">
                 <Text className="text-xs font-semibold text-foreground" numberOfLines={1}>
                   {KIND_LABEL[transaction.kind]}
-                  {transaction.note ? ` · ${transaction.note}` : ''}
                 </Text>
+                {transaction.note ? (
+                  <Text className="text-3xs text-muted" numberOfLines={1}>
+                    {transaction.note}
+                  </Text>
+                ) : null}
                 <View className="flex-row items-center gap-1.5">
                   <Text className="text-3xs text-muted">{formatDateTime(transaction.at)}</Text>
                   <View className={status.pill + ' rounded-full border px-1.5 py-0.5'}>
