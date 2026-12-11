@@ -42,8 +42,13 @@ export default function PickScreen() {
   const [creditError, setCreditError] = useState<string | null>(null);
 
   useEffect(() => {
-    const result = spendAnalysis();
-    if (!result.ok) setCreditError(result.message);
+    let cancelled = false;
+    spendAnalysis().then((result) => {
+      if (!cancelled && !result.ok) setCreditError(result.message);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [spendAnalysis]);
 
   if (!pick) {
@@ -56,11 +61,14 @@ export default function PickScreen() {
 
   const competition = competitionFor(pick.competitionID);
   const expert = EXPERTS.find((e) => e.id === pick.expertID);
-  const plan = plans.find((p) => p.id === subscription.planID);
+  const plan = subscription ? plans.find((p) => p.id === subscription.planID) : undefined;
   const saved = savedPicks.some((s) => s.pickID === pick.id);
   const event = events.find((e) => e.id === pick.matchID);
 
-  const remaining = plan && plan.analyses !== null ? Math.max(0, plan.analyses - subscription.analysesUsed) : null;
+  const remaining =
+    subscription && plan && plan.analyses !== null
+      ? Math.max(0, plan.analyses - subscription.analysesUsed)
+      : null;
 
   return (
     <PushedScreen title={pick.matchLabel} subtitle={`${competition.name} · ${formatMatchTime(pick.start)}`}>

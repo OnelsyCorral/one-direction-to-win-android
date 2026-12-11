@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeColor } from 'heroui-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
 import { Card } from '@/components/card';
@@ -47,10 +47,33 @@ export default function PerfilScreen() {
   const profile = useOdiStore((s) => s.profile);
   const updateProfile = useOdiStore((s) => s.updateProfile);
 
+  const accent = useThemeColor('accent');
+  const white = useThemeColor('accent-foreground');
   const success = useThemeColor('success');
+  const danger = useThemeColor('danger');
   const muted = useThemeColor('muted');
   const warning = useThemeColor('warning');
-  const [saved, setSaved] = useState(false);
+
+  const [firstName, setFirstName] = useState(profile.firstName);
+  const [lastName, setLastName] = useState(profile.lastName);
+  const [email, setEmail] = useState(profile.email);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // The account arrives from the server a moment after the screen opens.
+  useEffect(() => {
+    setFirstName(profile.firstName);
+    setLastName(profile.lastName);
+    setEmail(profile.email);
+  }, [profile.firstName, profile.lastName, profile.email]);
+
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    const outcome = await updateProfile({ firstName, lastName, email });
+    setSaving(false);
+    setResult({ ok: outcome.ok, text: outcome.message });
+  }
 
   return (
     <PushedScreen title="Perfil" subtitle="Los datos de tu cuenta">
@@ -87,28 +110,29 @@ export default function PerfilScreen() {
 
       <Field
         label="Nombre"
-        value={profile.firstName}
+        value={firstName}
         onChangeText={(value) => {
-          updateProfile({ firstName: value });
-          setSaved(true);
+          setFirstName(value);
+          setResult(null);
         }}
       />
       <Field
         label="Apellidos"
-        value={profile.lastName}
+        value={lastName}
         onChangeText={(value) => {
-          updateProfile({ lastName: value });
-          setSaved(true);
+          setLastName(value);
+          setResult(null);
         }}
       />
       <Field
         label="Correo"
-        value={profile.email}
+        value={email}
         keyboardType="email-address"
         onChangeText={(value) => {
-          updateProfile({ email: value });
-          setSaved(true);
+          setEmail(value);
+          setResult(null);
         }}
+        hint="El cambio de correo de acceso se gestiona aparte, con verificación."
       />
       <Field
         label="Usuario"
@@ -125,17 +149,33 @@ export default function PerfilScreen() {
         hint="Se fija con la verificación de identidad."
       />
 
-      {saved ? (
-        <View className="flex-row items-center gap-2 rounded-xl border border-success/40 bg-success/10 p-3">
-          <Ionicons name="checkmark-circle" size={14} color={success} />
-          <Text className="flex-1 text-3xs leading-4 text-success">
-            Cambios guardados en este dispositivo.
+      {result ? (
+        <View
+          className={
+            result.ok
+              ? 'flex-row items-center gap-2 rounded-xl border border-success/40 bg-success/10 p-3'
+              : 'flex-row items-center gap-2 rounded-xl border border-danger/40 bg-danger/10 p-3'
+          }>
+          <Ionicons name={result.ok ? 'checkmark-circle' : 'alert-circle'} size={14} color={result.ok ? success : danger} />
+          <Text className={result.ok ? 'flex-1 text-3xs leading-4 text-success' : 'flex-1 text-3xs leading-4 text-danger'}>
+            {result.text}
           </Text>
         </View>
       ) : null}
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Guardar cambios del perfil"
+        onPress={save}
+        style={{ backgroundColor: accent }}
+        className="items-center rounded-full py-3.5">
+        <Text className="text-sm font-bold" style={{ color: white }}>
+          {saving ? 'Guardando…' : 'Guardar cambios'}
+        </Text>
+      </Pressable>
+
       <Text className="text-center text-3xs leading-4" style={{ color: muted }}>
-        Tus datos viajarán con tu cuenta cuando la app se conecte al servidor compartido.
+        Tus datos se guardan en tu cuenta y te acompañan en cualquier teléfono o dispositivo donde entres.
       </Text>
     </PushedScreen>
   );

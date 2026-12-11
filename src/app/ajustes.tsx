@@ -5,8 +5,9 @@ import { Text, View } from 'react-native';
 import { Card } from '@/components/card';
 import { Eyebrow, PushedScreen } from '@/components/odi/pushed-screen';
 import { Pressable } from '@/components/pressable';
-import { useOdiStore } from '@/features/odi/store/odi-store';
+import { useAuth } from '@/features/auth/use-auth';
 import { confirmDelete } from '@/lib/confirm';
+import { useNav } from '@/lib/nav';
 
 const RULES: { title: string; body: string }[] = [
   { title: 'Mayores de 18 años', body: 'La cuenta se bloquea si la verificación de edad no coincide con los datos.' },
@@ -17,13 +18,14 @@ const RULES: { title: string; body: string }[] = [
 
 /** App settings and the honest account of the rules the app cannot change from the phone. */
 export default function AjustesScreen() {
-  const resetDemo = useOdiStore((s) => s.resetDemo);
+  const { user, signOut } = useAuth();
+  const nav = useNav();
   const muted = useThemeColor('muted');
   const accent = useThemeColor('accent');
   const danger = useThemeColor('danger');
 
   return (
-    <PushedScreen title="Ajustes" subtitle="Preferencias, reglas y datos locales">
+    <PushedScreen title="Ajustes" subtitle="Preferencias, reglas y tu sesión">
       <View className="gap-2">
         <Eyebrow>Reglas de la plataforma</Eyebrow>
         <Card list>
@@ -40,25 +42,28 @@ export default function AjustesScreen() {
       </View>
 
       <View className="gap-2">
-        <Eyebrow>Datos en este dispositivo</Eyebrow>
+        <Eyebrow>Tu cuenta</Eyebrow>
         <Text className="text-3xs leading-4" style={{ color: muted }}>
-          Saldos, apuestas, movimientos y notificaciones se guardan en el teléfono hasta que la app se conecte al
-          servidor compartido. Borrar los datos locales devuelve la app a su estado inicial con los saldos de ejemplo.
+          Sesión iniciada como {user?.email ?? 'tu cuenta'}. Tus saldos, apuestas y movimientos están en el servidor:
+          puedes cerrar sesión y volver a entrar desde este teléfono o desde otro sin perder nada.
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Borrar datos locales"
+          accessibilityLabel="Cerrar sesión"
           onPress={() =>
             confirmDelete({
-              title: '¿Borrar los datos locales?',
-              message: 'Se eliminan apuestas, movimientos y cambios de perfil de este teléfono. No se puede deshacer.',
-              confirmLabel: 'Borrar',
-              onConfirm: resetDemo,
+              title: '¿Cerrar sesión?',
+              message: 'La cuenta y sus saldos se conservan. Solo saldrás de este dispositivo.',
+              confirmLabel: 'Cerrar sesión',
+              onConfirm: async () => {
+                await signOut();
+                nav.replace('/entrar');
+              },
             })
           }
           className="flex-row items-center justify-center gap-2 rounded-full border border-danger/40 bg-danger/10 py-3">
-          <Ionicons name="trash-outline" size={15} color={danger} />
-          <Text className="text-xs font-bold text-danger">Borrar datos locales</Text>
+          <Ionicons name="log-out-outline" size={15} color={danger} />
+          <Text className="text-xs font-bold text-danger">Cerrar sesión</Text>
         </Pressable>
       </View>
 

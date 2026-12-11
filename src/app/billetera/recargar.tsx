@@ -52,8 +52,13 @@ export default function RecargarScreen() {
     setMessage(null);
   }
 
-  function submit() {
-    const result = requestDeposit(currency, Number(amount.replace(',', '.')), method, reference.trim());
+  const [sending, setSending] = useState(false);
+
+  async function submit() {
+    if (sending) return;
+    setSending(true);
+    const result = await requestDeposit(currency, Number(amount.replace(',', '.')), method, reference.trim());
+    setSending(false);
     setOk(result.ok);
     setMessage(result.message);
     if (result.ok) {

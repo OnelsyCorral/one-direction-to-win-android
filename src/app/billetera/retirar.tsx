@@ -57,8 +57,13 @@ export default function RetirarScreen() {
     setMessage(null);
   }
 
-  function submit() {
-    const result = requestWithdrawal(currency, Number(amount.replace(',', '.')), method);
+  const [sending, setSending] = useState(false);
+
+  async function submit() {
+    if (sending) return;
+    setSending(true);
+    const result = await requestWithdrawal(currency, Number(amount.replace(',', '.')), method);
+    setSending(false);
     setOk(result.ok);
     setMessage(result.message);
     if (!result.ok) {

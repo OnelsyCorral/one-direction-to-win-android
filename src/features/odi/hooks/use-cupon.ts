@@ -30,12 +30,16 @@ export function useCupon() {
 
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [placing, setPlacing] = useState(false);
 
   const total = selectTotalOdds(slip);
   const potential = Number((stake * total).toFixed(2));
 
-  function submit() {
-    const result = placeBet();
+  async function submit() {
+    if (placing) return;
+    setPlacing(true);
+    const result = await placeBet();
+    setPlacing(false);
     if (!result.ok) {
       setError(result.message);
       Presets.System.notificationWarning();
@@ -70,6 +74,7 @@ export function useCupon() {
     potential,
     error,
     receipt,
+    placing,
     submit,
     dropSelection,
     emptySlip,

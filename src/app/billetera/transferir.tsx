@@ -37,8 +37,9 @@ export default function TransferirScreen() {
       <View className="flex-row items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3">
         <Ionicons name="information-circle-outline" size={14} color={warning} />
         <Text className="flex-1 text-3xs leading-4 text-muted">
-          Las transferencias entre cuentas se activan cuando la app se conecta al servidor compartido. Hoy los saldos
-          viven en este dispositivo, así que no hay ninguna otra cuenta a la que mover dinero.
+          Las transferencias entre cuentas todavía no están habilitadas: mueven dinero real entre dos personas y se
+          activan con la verificación de cada cuenta y las reglas del equipo. Tus saldos ya viven en tu cuenta del
+          servidor, así que nada de esto depende de este teléfono.
         </Text>
       </View>
 
@@ -76,7 +77,7 @@ export default function TransferirScreen() {
         </Pressable>
         {checked ? (
           <Text className="text-3xs leading-4 text-warning">
-            No podemos verificar la cuenta {recipient.trim()} sin el servidor compartido.
+            La verificación de la cuenta {recipient.trim()} llegará con las transferencias entre jugadores.
           </Text>
         ) : null}
       </View>
@@ -108,7 +109,7 @@ export default function TransferirScreen() {
         </Text>
       </Pressable>
       <Text className="text-center text-3xs text-muted">
-        Se activará con la cuenta compartida. Mientras tanto, tu saldo queda seguro en este dispositivo.
+        Se activará con las transferencias entre jugadores. Mientras tanto, tus saldos quedan en tu cuenta del servidor.
       </Text>
     </PushedScreen>
   );

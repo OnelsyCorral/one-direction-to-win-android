@@ -1,21 +1,10 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import { apiGet, apiPost, ApiError } from '@/lib/api';
 import { zustandStorage } from '@/lib/storage';
 
-import {
-  EXPERTS,
-  PLANS,
-  PROFILE,
-  seedBets,
-  seedEvents,
-  seedMoneyRequests,
-  seedNotifications,
-  seedPicks,
-  seedSavedPicks,
-  seedSubscription,
-  seedTransactions,
-} from '@/features/odi/seed';
+import { EXPERTS, PLANS, PROFILE, seedEvents, seedPicks } from '@/features/odi/seed';
 import type {
   ActiveSubscription,
   AppNotification,
@@ -36,9 +25,24 @@ export const MONEY_LIMITS = {
   USD: { depositMin: 0.3, withdrawMin: 1, withdrawMax: 100, symbol: 'USD' },
 } as const;
 
-const WITHDRAW_COOLDOWN_MS = 24 * 60 * 60 * 1000;
-
 export type MoneyResult = { ok: true; message: string } | { ok: false; message: string };
+
+/** What the app knows about its own account: everything else in the store is interface state. */
+interface ServerSnapshot {
+  profile: UserProfile;
+  balances: Record<Currency, number>;
+  reserved: Record<Currency, number>;
+  lastCompletedWithdrawalAt: string | null;
+  bets: Bet[];
+  transactions: Transaction[];
+  requests: MoneyRequest[];
+  subscription: ActiveSubscription | null;
+  notifications: AppNotification[];
+  savedPicks: SavedPick[];
+  followedExperts: string[];
+}
+
+export type SyncStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 interface OdiState {
   profile: UserProfile;
@@ -49,7 +53,7 @@ interface OdiState {
   requests: MoneyRequest[];
   lastCompletedWithdrawalAt: string | null;
   bets: Bet[];
-  subscription: ActiveSubscription;
+  subscription: ActiveSubscription | null;
   plans: SubscriptionPlan[];
   picks: Pick[];
   savedPicks: SavedPick[];
@@ -59,366 +63,265 @@ interface OdiState {
   slipCurrency: Currency;
   stake: number;
 
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  /** Reads the account from the server. Runs on sign-in, on foreground and after every change. */
+  refresh: () => Promise<void>;
+  /** Forgets the local copy when the person signs out. */
+  clearAccount: () => void;
+
   addToSlip: (selection: Selection) => void;
   removeFromSlip: (key: string) => void;
   clearSlip: () => void;
   setStake: (value: number) => void;
   setSlipCurrency: (currency: Currency) => void;
-  placeBet: () => MoneyResult;
+  placeBet: () => Promise<MoneyResult>;
 
-  requestDeposit: (currency: Currency, amount: number, method: string, reference: string) => MoneyResult;
-  requestWithdrawal: (currency: Currency, amount: number, method: string) => MoneyResult;
+  requestDeposit: (
+    currency: Currency,
+    amount: number,
+    method: string,
+    reference: string,
+  ) => Promise<MoneyResult>;
+  requestWithdrawal: (currency: Currency, amount: number, method: string) => Promise<MoneyResult>;
 
-  subscribe: (planID: SubscriptionPlan['id'], currency: Currency) => MoneyResult;
-  spendAnalysis: () => MoneyResult;
+  subscribe: (planID: SubscriptionPlan['id'], currency: Currency) => Promise<MoneyResult>;
+  spendAnalysis: () => Promise<MoneyResult>;
 
-  toggleFollowExpert: (expertID: string) => void;
-  savePick: (pickID: string) => void;
-  settleSavedPick: (pickID: string, result: SavedPick['result']) => void;
+  toggleFollowExpert: (expertID: string) => Promise<void>;
+  savePick: (pickID: string) => Promise<void>;
 
-  markNotificationsRead: () => void;
-  updateProfile: (patch: Partial<UserProfile>) => void;
-  resetDemo: () => void;
+  markNotificationsRead: () => Promise<void>;
+  updateProfile: (patch: Partial<UserProfile>) => Promise<MoneyResult>;
+  resetLocalCopy: () => Promise<void>;
 }
 
-const initialBalances: Record<Currency, number> = { CUP: 2480.5, USD: 321.75 };
-
-function makeID(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-}
+const EMPTY_BALANCES: Record<Currency, number> = { CUP: 0, USD: 0 };
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** A fresh account before the server answers: no balances, no history — never invented money. */
+function emptyAccount(): ServerSnapshot {
+  return {
+    profile: PROFILE,
+    balances: { ...EMPTY_BALANCES },
+    reserved: { ...EMPTY_BALANCES },
+    lastCompletedWithdrawalAt: null,
+    bets: [],
+    transactions: [],
+    requests: [],
+    subscription: null,
+    notifications: [],
+    savedPicks: [],
+    followedExperts: [],
+  };
+}
+
+const failure = (error: unknown): MoneyResult => ({
+  ok: false,
+  message: error instanceof ApiError ? error.message : 'No se pudo conectar con el servidor. Revisa tu conexión.',
+});
+
 export const useOdiStore = create<OdiState>()(
   persist(
-    (set, get) => ({
-      profile: PROFILE,
-      events: seedEvents(),
-      balances: initialBalances,
-      reserved: { CUP: 0, USD: 0 },
-      transactions: seedTransactions(),
-      requests: seedMoneyRequests(),
-      lastCompletedWithdrawalAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
-      bets: seedBets(),
-      subscription: seedSubscription(),
-      plans: PLANS,
-      picks: seedPicks(),
-      savedPicks: seedSavedPicks(),
-      followedExperts: ['guru'],
-      notifications: seedNotifications(),
-      slip: [],
-      slipCurrency: 'CUP',
-      stake: 50,
+    (set, get) => {
+      function apply(snapshot: Partial<ServerSnapshot>) {
+        set(snapshot as Partial<OdiState>);
+      }
 
-      addToSlip: (selection) => {
-        const { slip } = get();
-        const withoutSameMatch = slip.filter((s) => s.matchID !== selection.matchID);
-        set({ slip: [...withoutSameMatch.filter((s) => s.key !== selection.key), selection] });
-      },
-
-      removeFromSlip: (key) => set((state) => ({ slip: state.slip.filter((s) => s.key !== key) })),
-
-      clearSlip: () => set({ slip: [] }),
-
-      setStake: (value) => set({ stake: Math.max(0, value) }),
-
-      setSlipCurrency: (currency) => set({ slipCurrency: currency }),
-
-      placeBet: () => {
-        const { slip, stake, slipCurrency, balances, bets, transactions } = get();
-        if (slip.length === 0) return { ok: false, message: 'Añade al menos una selección.' };
-        if (!Number.isFinite(stake) || stake <= 0) return { ok: false, message: 'Introduce un importe válido.' };
-        if (stake > balances[slipCurrency]) {
-          return { ok: false, message: `Saldo ${slipCurrency} insuficiente. Recarga tu billetera.` };
+      async function loadAccount() {
+        set({ syncStatus: 'loading', syncError: null });
+        try {
+          const snapshot = await apiGet<ServerSnapshot>('/odi/bootstrap');
+          apply(snapshot);
+          set({ syncStatus: 'ready', syncError: null });
+        } catch (error) {
+          set({
+            syncStatus: 'error',
+            syncError: error instanceof ApiError ? error.message : 'Sin conexión con el servidor.',
+          });
         }
-        const totalOdds = round2(slip.reduce((acc, s) => acc * s.price, 1));
-        const potentialReturn = round2(stake * totalOdds);
-        const bet: Bet = {
-          id: makeID('bet'),
-          placedAt: new Date().toISOString(),
-          currency: slipCurrency,
-          stake: round2(stake),
-          totalOdds,
-          potentialReturn,
-          status: 'pending',
-          selections: slip,
-        };
-        const transaction: Transaction = {
-          id: makeID('tx'),
-          at: bet.placedAt,
-          kind: 'bet',
-          currency: slipCurrency,
-          amount: -bet.stake,
-          note: slip.length === 1 ? 'Apuesta simple' : `Combinada de ${slip.length}`,
-          status: 'completed',
-        };
-        set({
-          bets: [bet, ...bets],
-          balances: { ...balances, [slipCurrency]: round2(balances[slipCurrency] - bet.stake) },
-          transactions: [transaction, ...transactions],
-          slip: [],
-          stake: 50,
-          notifications: [
-            {
-              id: makeID('n'),
-              at: bet.placedAt,
-              title: 'Apuesta confirmada',
-              body: `${slip.length === 1 ? 'Simple' : `Combinada de ${slip.length}`} · cuota ${totalOdds.toFixed(2)} · ${bet.stake.toFixed(2)} ${slipCurrency}`,
-              kind: 'bet',
-              read: false,
-            },
-            ...get().notifications,
-          ],
-        });
-        return { ok: true, message: 'Apuesta confirmada' };
-      },
+      }
 
-      requestDeposit: (currency, amount, method, reference) => {
-        const limits = MONEY_LIMITS[currency];
-        if (!Number.isFinite(amount) || amount <= 0) return { ok: false, message: 'Introduce un importe válido.' };
-        if (amount < limits.depositMin) {
-          return { ok: false, message: `La recarga mínima en ${currency} es ${limits.depositMin} ${currency}.` };
-        }
-        const request: MoneyRequest = {
-          id: makeID('req'),
-          at: new Date().toISOString(),
-          currency,
-          amount: round2(amount),
-          method,
-          reference,
-          status: 'pending',
-        };
-        set((state) => ({
-          requests: [request, ...state.requests],
-          transactions: [
-            {
-              id: makeID('tx'),
-              at: request.at,
-              kind: 'deposit',
+      return {
+        ...emptyAccount(),
+        events: seedEvents(),
+        plans: PLANS,
+        picks: seedPicks(),
+        slip: [],
+        slipCurrency: 'CUP',
+        stake: 50,
+        syncStatus: 'idle',
+        syncError: null,
+
+        refresh: loadAccount,
+
+        clearAccount: () =>
+          set({
+            ...emptyAccount(),
+            slip: [],
+            stake: 50,
+            syncStatus: 'idle',
+            syncError: null,
+          }),
+
+        addToSlip: (selection) => {
+          const { slip } = get();
+          const withoutSameMatch = slip.filter((s) => s.matchID !== selection.matchID);
+          set({ slip: [...withoutSameMatch.filter((s) => s.key !== selection.key), selection] });
+        },
+
+        removeFromSlip: (key) => set((state) => ({ slip: state.slip.filter((s) => s.key !== key) })),
+
+        clearSlip: () => set({ slip: [] }),
+
+        setStake: (value) => set({ stake: Math.max(0, value) }),
+
+        setSlipCurrency: (currency) => set({ slipCurrency: currency }),
+
+        placeBet: async () => {
+          const { slip, stake, slipCurrency } = get();
+          if (slip.length === 0) return { ok: false, message: 'Añade al menos una selección.' };
+          if (!Number.isFinite(stake) || stake <= 0) return { ok: false, message: 'Introduce un importe válido.' };
+          try {
+            await apiPost('/odi/bets', {
+              currency: slipCurrency,
+              stake,
+              selections: slip.map((s) => ({
+                key: s.key,
+                matchID: s.matchID,
+                matchLabel: s.matchLabel,
+                competitionID: s.competitionID,
+                marketName: s.marketName,
+                outcomeLabel: s.outcomeLabel,
+                selection: s.selection,
+                price: s.price,
+                sport: s.sport,
+              })),
+            });
+            set({ slip: [], stake: 50 });
+            await loadAccount();
+            return { ok: true, message: 'Apuesta confirmada' };
+          } catch (error) {
+            return failure(error);
+          }
+        },
+
+        requestDeposit: async (currency, amount, method, reference) => {
+          try {
+            const result = await apiPost<{ message: string }>('/odi/deposits', {
               currency,
               amount: round2(amount),
-              note: `Recarga ${method} · pendiente de revisión`,
-              status: 'pending',
-            },
-            ...state.transactions,
-          ],
-          notifications: [
-            {
-              id: makeID('n'),
-              at: request.at,
-              title: 'Recarga en revisión',
-              body: `Solicitud de ${round2(amount).toFixed(2)} ${currency} recibida. Te avisamos al aprobarla.`,
-              kind: 'money',
-              read: false,
-            },
-            ...state.notifications,
-          ],
-        }));
-        return { ok: true, message: `Recarga de ${round2(amount).toFixed(2)} ${currency} en revisión` };
-      },
-
-      requestWithdrawal: (currency, amount, method) => {
-        const limits = MONEY_LIMITS[currency];
-        const { balances, requests, lastCompletedWithdrawalAt, notifications, transactions } = get();
-        if (!Number.isFinite(amount) || amount <= 0) return { ok: false, message: 'Introduce un importe válido.' };
-        if (amount < limits.withdrawMin) {
-          return { ok: false, message: `La extracción mínima en ${currency} es ${limits.withdrawMin} ${currency}.` };
-        }
-        if (amount > limits.withdrawMax) {
-          return { ok: false, message: `La extracción máxima en ${currency} es ${limits.withdrawMax} ${currency}.` };
-        }
-        if (amount > balances[currency]) {
-          return { ok: false, message: `Saldo ${currency} insuficiente.` };
-        }
-        const hasPending = requests.some((r) => r.status === 'pending' && r.amount < 0);
-        if (hasPending) {
-          return {
-            ok: false,
-            message: 'Tienes una extracción pendiente. Espera a que se resuelva antes de solicitar otra.',
-          };
-        }
-        if (lastCompletedWithdrawalAt) {
-          const elapsed = Date.now() - new Date(lastCompletedWithdrawalAt).getTime();
-          if (elapsed < WITHDRAW_COOLDOWN_MS) {
-            const hours = Math.ceil((WITHDRAW_COOLDOWN_MS - elapsed) / (60 * 60 * 1000));
-            return {
-              ok: false,
-              message: `Solo puedes retirar una vez cada 24 horas (en cualquier moneda). Próxima extracción en ${hours} h.`,
-            };
-          }
-        }
-        const now = new Date();
-        set({
-          balances: { ...balances, [currency]: round2(balances[currency] - amount) },
-          reserved: { ...get().reserved, [currency]: round2(get().reserved[currency] + amount) },
-          requests: [
-            {
-              id: makeID('req'),
-              at: now.toISOString(),
-              currency,
-              amount: round2(-amount),
               method,
-              reference: '',
-              status: 'pending',
-            },
-            ...requests,
-          ],
-          transactions: [
-            {
-              id: makeID('tx'),
-              at: now.toISOString(),
-              kind: 'withdrawal',
+              reference,
+            });
+            await loadAccount();
+            return { ok: true, message: result.message };
+          } catch (error) {
+            return failure(error);
+          }
+        },
+
+        requestWithdrawal: async (currency, amount, method) => {
+          try {
+            const result = await apiPost<{ message: string }>('/odi/withdrawals', {
               currency,
-              amount: round2(-amount),
-              note: `Extracción ${method} · en revisión`,
-              status: 'pending',
-            },
-            ...transactions,
-          ],
-          notifications: [
-            {
-              id: makeID('n'),
-              at: now.toISOString(),
-              title: 'Extracción solicitada',
-              body: `${round2(amount).toFixed(2)} ${currency} reservados. Se liberan si la solicitud se rechaza.`,
-              kind: 'money',
-              read: false,
-            },
-            ...notifications,
-          ],
-        });
-        return { ok: true, message: `Extracción de ${round2(amount).toFixed(2)} ${currency} enviada a revisión` };
-      },
+              amount: round2(amount),
+              method,
+            });
+            await loadAccount();
+            return { ok: true, message: result.message };
+          } catch (error) {
+            return failure(error);
+          }
+        },
 
-      subscribe: (planID, currency) => {
-        const plan = get().plans.find((p) => p.id === planID);
-        if (!plan) return { ok: false, message: 'Plan no disponible.' };
-        const price = currency === 'CUP' ? plan.priceCUP : plan.priceUSD;
-        const { balances } = get();
-        if (balances[currency] < price) {
-          return { ok: false, message: `Saldo ${currency} insuficiente para ${plan.name}.` };
-        }
-        const now = new Date();
-        set((state) => ({
-          balances: { ...state.balances, [currency]: round2(state.balances[currency] - price) },
-          subscription: {
-            planID: plan.id,
-            startedAt: now.toISOString(),
-            expiresAt: new Date(now.getTime() + plan.days * 24 * 60 * 60 * 1000).toISOString(),
-            analysesUsed: 0,
-          },
-          transactions: [
-            {
-              id: makeID('tx'),
-              at: now.toISOString(),
-              kind: 'subscription',
-              currency,
-              amount: -price,
-              note: `${plan.name} · ${plan.days} días`,
-              status: 'completed',
-            },
-            ...state.transactions,
-          ],
-          notifications: [
-            {
-              id: makeID('n'),
-              at: now.toISOString(),
-              title: 'Suscripción activada',
-              body: `${plan.name} activo hasta el ${new Date(now.getTime() + plan.days * 24 * 60 * 60 * 1000).toLocaleDateString('es-ES')}.`,
-              kind: 'account',
-              read: false,
-            },
-            ...state.notifications,
-          ],
-        }));
-        return { ok: true, message: `${plan.name} activado` };
-      },
+        subscribe: async (planID, currency) => {
+          try {
+            await apiPost('/odi/subscriptions', { planID, currency });
+            await loadAccount();
+            return { ok: true, message: 'Plan activado' };
+          } catch (error) {
+            return failure(error);
+          }
+        },
 
-      spendAnalysis: () => {
-        const { subscription, plans } = get();
-        const plan = plans.find((p) => p.id === subscription.planID);
-        if (!plan) return { ok: false, message: 'Necesitas un plan activo para abrir análisis.' };
-        if (new Date(subscription.expiresAt).getTime() < Date.now()) {
-          return { ok: false, message: 'Tu plan venció. Renueva para seguir abriendo análisis.' };
-        }
-        if (plan.analyses !== null && subscription.analysesUsed >= plan.analyses) {
-          return { ok: false, message: `Agotaste los ${plan.analyses} análisis del plan ${plan.name}.` };
-        }
-        set({ subscription: { ...subscription, analysesUsed: subscription.analysesUsed + 1 } });
-        return { ok: true, message: 'Análisis abierto' };
-      },
+        spendAnalysis: async () => {
+          try {
+            await apiPost('/odi/analyses/spend', {});
+            await loadAccount();
+            return { ok: true, message: 'Análisis abierto' };
+          } catch (error) {
+            return failure(error);
+          }
+        },
 
-      toggleFollowExpert: (expertID) => {
-        const { followedExperts } = get();
-        const following = followedExperts.includes(expertID);
-        set({
-          followedExperts: following
-            ? followedExperts.filter((id) => id !== expertID)
-            : [...followedExperts, expertID],
-        });
-      },
+        toggleFollowExpert: async (expertID) => {
+          try {
+            await apiPost(`/odi/experts/${expertID}/follow`, {});
+            await loadAccount();
+          } catch {
+            // Following an expert is a personalisation, not data that must never be lost.
+          }
+        },
 
-      savePick: (pickID) => {
-        const { savedPicks, picks } = get();
-        if (savedPicks.some((p) => p.pickID === pickID)) return;
-        const pick = picks.find((p) => p.id === pickID);
-        if (!pick) return;
-        set({
-          savedPicks: [{ pickID, savedAt: new Date().toISOString(), result: 'pending' }, ...savedPicks],
-          notifications: [
-            {
-              id: makeID('n'),
-              at: new Date().toISOString(),
-              title: 'Predicción guardada',
-              body: `${pick.matchLabel} · ${pick.selection} @ ${pick.price.toFixed(2)}`,
-              kind: 'pick',
-              read: false,
-            },
-            ...get().notifications,
-          ],
-        });
-      },
+        savePick: async (pickID) => {
+          const pick = get().picks.find((p) => p.id === pickID);
+          if (!pick) return;
+          try {
+            await apiPost('/odi/saved-picks', {
+              pickID,
+              matchLabel: pick.matchLabel,
+              selection: pick.selection,
+              price: pick.price,
+            });
+            await loadAccount();
+          } catch {
+            // A saved pick that did not reach the server is not shown as saved.
+          }
+        },
 
-      settleSavedPick: (pickID, result) =>
-        set((state) => ({
-          savedPicks: state.savedPicks.map((p) =>
-            p.pickID === pickID && p.savedAt === state.savedPicks.find((x) => x.pickID === pickID)?.savedAt
-              ? { ...p, result }
-              : p,
-          ),
-        })),
+        markNotificationsRead: async () => {
+          try {
+            await apiPost('/odi/notifications/read', {});
+            await loadAccount();
+          } catch {
+            // The unread dot stays until the server confirms.
+          }
+        },
 
-      markNotificationsRead: () =>
-        set((state) => ({ notifications: state.notifications.map((n) => ({ ...n, read: true })) })),
+        updateProfile: async (patch) => {
+          try {
+            const result = await apiPost<{ profile: UserProfile }>('/odi/profile', {
+              firstName: patch.firstName,
+              lastName: patch.lastName,
+              email: patch.email,
+            });
+            set({ profile: result.profile });
+            return { ok: true, message: 'Cambios guardados en tu cuenta' };
+          } catch (error) {
+            return failure(error);
+          }
+        },
 
-      updateProfile: (patch) => set((state) => ({ profile: { ...state.profile, ...patch } })),
-
-      resetDemo: () =>
-        set({
-          profile: PROFILE,
-          events: seedEvents(),
-          balances: initialBalances,
-          reserved: { CUP: 0, USD: 0 },
-          transactions: seedTransactions(),
-          requests: seedMoneyRequests(),
-          bets: seedBets(),
-          subscription: seedSubscription(),
-          plans: PLANS,
-          picks: seedPicks(),
-          savedPicks: seedSavedPicks(),
-          followedExperts: EXPERTS.slice(0, 1).map((e) => e.id),
-          notifications: seedNotifications(),
-          slip: [],
-          slipCurrency: 'CUP',
-          stake: 50,
-        }),
-    }),
+        resetLocalCopy: async () => {
+          set(emptyAccount());
+          await loadAccount();
+        },
+      };
+    },
     {
-      name: 'odi-store-v1',
+      name: 'odi-store-v2',
       storage: createJSONStorage(() => zustandStorage),
-      version: 1,
+      version: 2,
+      // Only interface state survives a relaunch; the account is read from the server every time.
+      partialize: (state) => ({
+        slip: state.slip,
+        slipCurrency: state.slipCurrency,
+        stake: state.stake,
+      }),
     },
   ),
 );
@@ -428,3 +331,4 @@ export const selectTotalOdds = (slip: Selection[]) => round2(slip.reduce((acc, s
 export const selectLiveMatches = (events: MatchEvent[]) => events.filter((e) => e.status === 'live');
 export const selectUpcomingMatches = (events: MatchEvent[]) =>
   events.filter((e) => e.status === 'scheduled').sort((a, b) => a.start.localeCompare(b.start));
+export const expertsList = EXPERTS;

@@ -101,13 +101,18 @@ export default function PlanesScreen() {
   const [currency, setCurrency] = useState<Currency>('CUP');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const activePlan = plans.find((p) => p.id === subscription.planID);
-  const remaining = activePlan && activePlan.analyses !== null
+  const activePlan = subscription ? plans.find((p) => p.id === subscription.planID) : undefined;
+  const remaining = subscription && activePlan && activePlan.analyses !== null
     ? Math.max(0, activePlan.analyses - subscription.analysesUsed)
     : null;
 
-  function choose(plan: SubscriptionPlan) {
-    const result = subscribe(plan.id, currency);
+  const [sending, setSending] = useState(false);
+
+  async function choose(plan: SubscriptionPlan) {
+    if (sending) return;
+    setSending(true);
+    const result = await subscribe(plan.id, currency);
+    setSending(false);
     setMessage({ ok: result.ok, text: result.message });
     if (result.ok) {
       Presets.System.notificationSuccess();
@@ -125,7 +130,9 @@ export default function PlanesScreen() {
         </View>
         <View className="flex-row items-center justify-between">
           <Text className="text-3xs text-muted">Vence</Text>
-          <Text className="text-3xs text-foreground">{formatDateTime(subscription.expiresAt)}</Text>
+          <Text className="text-3xs text-foreground">
+            {subscription ? formatDateTime(subscription.expiresAt) : 'Activa un plan para empezar'}
+          </Text>
         </View>
         {remaining !== null ? (
           <View className="flex-row items-center justify-between">
@@ -164,7 +171,7 @@ export default function PlanesScreen() {
           key={plan.id}
           plan={plan}
           currency={currency}
-          current={plan.id === subscription.planID}
+          current={plan.id === subscription?.planID}
           onChoose={() => choose(plan)}
         />
       ))}

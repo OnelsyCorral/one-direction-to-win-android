@@ -56,7 +56,7 @@ export default function CuentaScreen() {
   const plans = useOdiStore((s) => s.plans);
   const bets = useOdiStore((s) => s.bets);
 
-  const plan = plans.find((p) => p.id === subscription.planID);
+  const plan = subscription ? plans.find((p) => p.id === subscription.planID) : undefined;
   const settled = bets.filter((b) => b.status === 'won' || b.status === 'lost');
   const won = bets.filter((b) => b.status === 'won').length;
   const winRate = settled.length === 0 ? '—' : `${Math.round((won / settled.length) * 100)}%`;
@@ -160,7 +160,7 @@ export default function CuentaScreen() {
               {plan ? plan.tagline : 'Activa un plan para abrir análisis expertos.'}
             </Text>
             <Text className="text-3xs text-muted">
-              Vence el {formatDateTime(subscription.expiresAt)}
+              {subscription ? `Vence el ${formatDateTime(subscription.expiresAt)}` : 'Sin suscripción activa'}
             </Text>
           </View>
           <View className="items-center gap-2">
