@@ -124,7 +124,7 @@ export default function RecargarScreen() {
             onChangeText={setAmount}
             keyboardType="decimal-pad"
             accessibilityLabel="Importe de la recarga"
-            placeholder={`${limits.depositMin}`}
+            placeholder="0"
             placeholderTextColor={muted}
             className="flex-1 py-3 text-base font-semibold leading-none text-foreground"
           />
