@@ -1,41 +1,44 @@
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { useThemeColor } from 'heroui-native';
-import { useColorScheme } from 'react-native';
 
-import { Colors } from '@/constants/theme';
-
+/**
+ * The app's five sections, as the native tab bar. The selected tint is the brand's electric
+ * blue (never the iOS default blue), and the bar sits on the near-black page so it reads as
+ * a floating dark panel under the content.
+ *
+ * `disableAutomaticContentInsets` on EVERY Trigger is required: without it expo-router adds a
+ * second native inset on top of the safe-area utility classes each screen already carries,
+ * which double-counts the status bar and the home indicator.
+ */
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'unspecified' ? 'light' : scheme];
-  // The selected tab tint tracks the brand ACCENT token (icon + label) — never the iOS
-  // default blue, so the native tab bar matches the app's design tokens.
   const accent = useThemeColor('accent');
+  const background = useThemeColor('background');
 
-  // ICON API — EXACT: the Icon takes the `sf` PROP (SF Symbol, iOS) + the `md` PROP
-  // (Material Symbol, Android). There is NO `sf:` URI protocol — a string in `src` is
-  // an invalid image source and renders a BLANK icon. `src={require(...png)}` is only
-  // for custom image assets (see src/assets/images/tabIcons/ if you need one).
-  // `disableAutomaticContentInsets` on EVERY Trigger. Do not remove it. Without it
-  // expo-router turns on a SECOND inset mechanism behind the screens' backs, and it
-  // stacks on top of the safe-area utility classes every screen already carries:
-  //   iOS: react-native-screens flips the screen's first descendant ScrollView to
-  //        contentInsetAdjustmentBehavior = Automatic, which insets top AND bottom.
-  //   Android: the screen gets wrapped in <SafeAreaView edges={{ bottom: true }}>.
-  // A screen root with `pt-safe-offset-2 pb-safe-offset-22` is then padded TWICE: the
-  // status bar counted twice on iOS (the giant band above the large title), the home
-  // indicator twice on both platforms. Switching it off here restores the invariant the
-  // whole design system rests on: the utility classes are the ONE inset mechanism, and a
-  // screen lays out the same on iOS and Android.
   return (
-    <NativeTabs backgroundColor={colors.background} tintColor={accent}>
+    <NativeTabs backgroundColor={background} tintColor={accent}>
       <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Inicio</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="explore" disableAutomaticContentInsets>
-        <NativeTabs.Trigger.Label>Explore</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="safari.fill" md="explore" />
+      <NativeTabs.Trigger name="deportes" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Label>Deportes</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="soccerball" md="sports_soccer" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="directo" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Label>En directo</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="dot.radiowaves.left.and.right" md="sensors" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="predicciones" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Label>Predicciones</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="target" md="target" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="cuenta" disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Label>Mi cuenta</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="person.fill" md="person" />
       </NativeTabs.Trigger>
     </NativeTabs>
   );

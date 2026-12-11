@@ -63,3 +63,10 @@ export const Spacing = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
+
+/**
+ * The hero card's gradient: pitch black at the word side, navy through the middle, electric
+ * blue where the lion artwork sits. Kept here because raw colour values live in this file
+ * only — the rest of the app reads colours from the tokens in `global.css`.
+ */
+export const HeroGradient = ['#04080F', '#072A66', '#0A48C8'] as const;

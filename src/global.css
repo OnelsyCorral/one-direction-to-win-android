@@ -25,23 +25,88 @@
 /* Brand accent (primary action color), per color scheme. OKLCH like HeroUI.
  * The scaffold default is Newly pink (the app icon's magenta) so the Welcome
  * screen is on-brand out of the box; lock_design replaces it with the app's own. */
+/* ONE DIRECTION TO WIN — broadcast night. Dark only by design: both variants carry
+ * the same values, so the app never inverts with the phone's setting (the reference
+ * screens are dark, and the filmstrip they were drawn from is a night match). */
 @layer theme {
   :root {
     @variant light {
-      --accent: oklch(0.66 0.26 325);
-      --accent-foreground: oklch(0.99 0 0);
+      --background: #04080f;
+      --foreground: #eef4ff;
+      --surface: #081422;
+      --surface-foreground: #eef4ff;
+      --surface-secondary: #0a1a2e;
+      --surface-secondary-foreground: #eef4ff;
+      --surface-tertiary: #0d2039;
+      --surface-tertiary-foreground: #eef4ff;
+      --overlay: #0a1a2e;
+      --overlay-foreground: #eef4ff;
+      --muted: #93a7c4;
+      --accent: #0668ff;
+      --accent-foreground: #ffffff;
+      --border: #16283f;
+      --separator: #14243a;
+      --default: #0a1a2e;
+      --default-foreground: #eef4ff;
+      --success: #00a052;
+      --success-foreground: #ffffff;
+      --warning: #f5a524;
+      --warning-foreground: #1a1204;
+      --danger: #f31c3b;
+      --danger-foreground: #ffffff;
+      --focus: #0668ff;
+      --link: #4d97ff;
+      --field-background: #0a1a2e;
+      --field-foreground: #eef4ff;
+      --field-placeholder: #7d90ac;
+      --field-border: #1a3150;
     }
     @variant dark {
-      --accent: oklch(0.72 0.22 325);
-      --accent-foreground: oklch(0.16 0 0);
+      --background: #04080f;
+      --foreground: #eef4ff;
+      --surface: #081422;
+      --surface-foreground: #eef4ff;
+      --surface-secondary: #0a1a2e;
+      --surface-secondary-foreground: #eef4ff;
+      --surface-tertiary: #0d2039;
+      --surface-tertiary-foreground: #eef4ff;
+      --overlay: #0a1a2e;
+      --overlay-foreground: #eef4ff;
+      --muted: #93a7c4;
+      --accent: #0668ff;
+      --accent-foreground: #ffffff;
+      --border: #16283f;
+      --separator: #14243a;
+      --default: #0a1a2e;
+      --default-foreground: #eef4ff;
+      --success: #00a052;
+      --success-foreground: #ffffff;
+      --warning: #f5a524;
+      --warning-foreground: #1a1204;
+      --danger: #f31c3b;
+      --danger-foreground: #ffffff;
+      --focus: #0668ff;
+      --link: #4d97ff;
+      --field-background: #0a1a2e;
+      --field-foreground: #eef4ff;
+      --field-placeholder: #7d90ac;
+      --field-border: #1a3150;
     }
   }
 }
 
 /* Base corner radius — the DENSITY dial's lever. Every rounded-* utility derives
- * from this (HeroUI: --radius-2xl = --radius * 2, etc.). Larger = softer/cozier. */
+ * from this (HeroUI: --radius-2xl = --radius * 2, etc.). 8px → cards land on the
+ * 16 pt corner the reference screens use. */
 @theme {
-  --radius: 0.75rem;
+  --radius: 0.5rem;
+
+  /* Two sizes below Tailwind's text-xs, because a sportsbook's secondary lines (competition,
+   * kickoff, market) sit at 9–11 pt in the reference screens so the price buttons stay loud. */
+  --text-3xs: 9px;
+  --text-3xs--line-height: 12px;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 14px;
 }
 /* @newly:tokens:end */
 
